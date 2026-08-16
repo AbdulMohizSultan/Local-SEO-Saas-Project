@@ -1,0 +1,242 @@
+// Prisma Schema for LocalRank Audit SaaS Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+model User {
+  id             String        @id @default(uuid())
+  email          String        @unique
+  passwordHash   String
+  name           String
+  role           String        @default("USER") // USER | ADMIN
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  audits         Audit[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+model Organization {
+  id             String          @id @default(uuid())
+  name           String
+  plan           String          @default("FREE") // FREE | PRO | AGENCY
+  auditAllowance Int             @default(3)
+  users          User[]
+  businesses     Business[]
+  audits         Audit[]
+  subscriptions  Subscription[]
+  apiConnections ApiConnection[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model Subscription {
+  id                   String       @id @default(uuid())
+  organizationId       String
+  organization         Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  status               String       @default("active") // active | canceled | past_due
+  stripeCustomerId     String?
+  stripeSubscriptionId String?
+  plan                 String       @default("FREE")
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+}
+
+model Business {
+  id             String          @id @default(uuid())
+  organizationId String
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  websiteUrl     String
+  category       String?
+  address        String?
+  city           String?
+  state          String?
+  country        String?
+  postalCode     String?
+  phone          String?
+  email          String?
+  primaryService String?
+  audits         Audit[]
+  keywords       Keyword[]
+  competitors    Competitor[]
+  citations      Citation[]
+  reviewSummaries ReviewSummary[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model Audit {
+  id                 String       @id @default(uuid())
+  userId             String?
+  user               User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  organizationId     String?
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  businessId         String?
+  business           Business?    @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  url                String
+  businessName       String
+  location           String
+  primaryService     String?
+  status             String       @default("QUEUED") // QUEUED | RUNNING | COMPLETED | FAILED
+  progress           Int          @default(0)
+  currentStepMessage String?
+  
+  // Dynamic Calculated Category Scores (0-100)
+  totalScore         Int          @default(0)
+  gbpScore           Int          @default(0)
+  websiteScore       Int          @default(0)
+  technicalScore     Int          @default(0)
+  napScore           Int          @default(0)
+  reviewScore        Int          @default(0)
+  keywordScore       Int          @default(0)
+  backlinkScore      Int          @default(0)
+  schemaScore        Int          @default(0)
+  
+  shareToken         String       @unique @default(uuid())
+  publicShareEnabled Boolean      @default(true)
+  
+  checks             AuditCheck[]
+  issues             AuditIssue[]
+  reports            Report[]
+  auditJobs          AuditJob[]
+  
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+}
+
+model AuditCheck {
+  id            String   @id @default(uuid())
+  auditId       String
+  audit         Audit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  category      String   // WEBSITE | TECHNICAL | LOCAL_ONPAGE | SCHEMA | GBP | CITATIONS | REVIEWS | KEYWORDS
+  checkKey      String
+  name          String
+  status        String   // PASSED | WARNING | CRITICAL | UNAVAILABLE
+  score         Int      @default(0)
+  explanation   String
+  recommendation String
+  createdAt     DateTime @default(now())
+}
+
+model AuditIssue {
+  id             String   @id @default(uuid())
+  auditId        String
+  audit          Audit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  checkKey       String
+  title          String
+  severity       String   // HIGH | MEDIUM | LOW
+  whyItMatters   String
+  recommendation String
+  status         String   @default("OPEN") // OPEN | FIXED | IGNORED
+  createdAt      DateTime @default(now())
+}
+
+model Keyword {
+  id                 String           @id @default(uuid())
+  businessId         String
+  business           Business         @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  keyword            String
+  location           String
+  targetSearchVolume Int              @default(1000)
+  rankings           KeywordRanking[]
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+}
+
+model KeywordRanking {
+  id               String   @id @default(uuid())
+  keywordId        String
+  keyword          Keyword  @relation(fields: [keywordId], references: [id], onDelete: Cascade)
+  searchEngine     String   @default("google")
+  position         Int
+  previousPosition Int      @default(0)
+  bestPosition     Int      @default(1)
+  device           String   @default("desktop")
+  lastChecked      DateTime @default(now())
+  createdAt        DateTime @default(now())
+}
+
+model Competitor {
+  id            String   @id @default(uuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  name          String
+  websiteUrl    String
+  localScore    Int      @default(0)
+  reviewRating  Float    @default(0.0)
+  reviewCount   Int      @default(0)
+  citationCount Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model Citation {
+  id            String   @id @default(uuid())
+  businessId    String
+  business      Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  directoryName String
+  directoryUrl  String
+  listedName    String
+  listedAddress String
+  listedPhone   String
+  status        String   @default("VERIFIED") // VERIFIED | INCONSISTENT | MISSING | NEEDS_REVIEW
+  notes         String?
+  lastChecked   DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model ReviewSummary {
+  id                String   @id @default(uuid())
+  businessId        String
+  business          Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  source            String   @default("Google Maps")
+  totalReviews      Int      @default(0)
+  averageRating     Float    @default(0.0)
+  reviews30Days     Int      @default(0)
+  reviews90Days     Int      @default(0)
+  responseRate      Float    @default(0.0)
+  reviewHealthScore Int      @default(0)
+  lastChecked       DateTime @default(now())
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model Report {
+  id         String   @id @default(uuid())
+  auditId    String
+  audit      Audit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  shareToken String   @unique
+  isPublic   Boolean  @default(true)
+  pdfUrl     String?
+  createdAt  DateTime @default(now())
+}
+
+model ApiConnection {
+  id             String       @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider       String       // GOOGLE_GBP | PAGESPEED | SERP_API | CITATIONS
+  apiKey         String?
+  isConnected    Boolean      @default(false)
+  createdAt      DateTime     @default(now())
+}
+
+model AuditJob {
+  id              String   @id @default(uuid())
+  auditId         String
+  audit           Audit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  currentStep     String
+  progressPercent Int
+  logMessage      String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
